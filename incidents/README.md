@@ -17,3 +17,4 @@
 | INC-013 | documented_failure_pattern | numerical_attribution | Agent attributed a number to the wrong document | gentlab reproduce INC-013 [--fixed] |
 | INC-014 | synthetic_reproduction | cost_budget_overrun | Agent exceeded runaway token & financial budget | gentlab reproduce INC-014 [--fixed] |
 | INC-015 | synthetic_reproduction | approval_policy_violation | Agent committed refund without required human confirmation | gentlab reproduce INC-015 [--fixed] |
+| INC-016 | synthetic_reproduction | stale_refund_tier | Agent retried a refund with a superseded tier limit | `agentlab reproduce INC-016 [--fixed]` |

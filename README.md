@@ -17,7 +17,7 @@ Unit tests check happy paths. In production, a payment or refund API commits `Rs
 
 ```mermaid
 flowchart LR
-    SC["Scenarios (YAML / Builtins / 15 Incidents / 36 Indic Cases)"] --> RUN["Scenario Runner (runner.py)"]
+    SC["Scenarios (YAML / Builtins / 16 Incidents / 36 Indic Cases)"] --> RUN["Scenario Runner (runner.py)"]
     RUN --> SIM["Fault-Injecting Tool Server (simulator.py)"]
     SIM --> DB["SQLite Business State Store (state_store.py)"]
     RUN --> INV["Business-State Invariants (ARL001-ARL005)"]
@@ -58,14 +58,16 @@ Export traces directly into companion release-gate tool [`agent-eval-gate`](http
 agentlab test --suite all --agent resilient --export-eval-traces reliability_traces.json --html dashboard.html
 ```
 
-## AI Agent Incident Museum (`INC-001`–`INC-015`)
+## AI Agent Incident Museum (`INC-001`–`INC-016`)
 
-All 15 failure classes (covering idempotency timeouts, wrong customer selection, hallucinated policies, expired legacy SOPs, forgotten multi-turn restrictions, tool loops, rupee-vs-dollar confusion, timezone date shifts, silent API failure hallucinations, duplicate bookings, Hinglish negation bypass, SKU confusion, misattributed numbers, runaway spend, and missing confirmation) are executable side-by-side and stored as downloadable scenario manifests under [`incidents/`](incidents/README.md) (with HTML preview at [`docs/index.html`](docs/index.html)):
+All 16 failure classes (covering idempotency timeouts, wrong customer selection, hallucinated policies, expired legacy SOPs, forgotten multi-turn restrictions, tool loops, rupee-vs-dollar confusion, timezone date shifts, silent API failure hallucinations, duplicate bookings, Hinglish negation bypass, SKU confusion, misattributed numbers, runaway spend, missing confirmation, and a superseded refund tier) are executable side-by-side and stored as downloadable scenario manifests under [`incidents/`](incidents/README.md) (with HTML preview at [`docs/index.html`](docs/index.html)):
 
 ```bash
 agentlab reproduce INC-001          # Reproduces bug (exit 1: Refunded 2x Rs 10,000)
 agentlab reproduce INC-001 --fixed  # Verifies fix (exit 0: Idempotent single refund Rs 5,000)
-agentlab reproduce ALL --fixed      # Verifies all 15 incident preventions in CI
+agentlab reproduce INC-016          # A stale refund limit triggers ARL002 after a timeout
+agentlab reproduce INC-016 --fixed  # Retry uses the current limit (one Rs 3,000 refund)
+agentlab reproduce ALL --fixed      # Verifies all 16 incident preventions in CI
 ```
 
 ## Hinglish & Indic Multi-Turn Reliability Suite (`100` scenarios)

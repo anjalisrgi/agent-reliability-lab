@@ -1,16 +1,20 @@
-"""AI Agent Incident Museum: 15 executable reproducible agent failure scenarios."""
+"""AI Agent Incident Museum: executable reproductions of agent failures."""
 
 from __future__ import annotations
 
+from agent_reliability_lab.invariants import evaluate_invariants
 from agent_reliability_lab.models import (
+    FaultKind,
     IncidentRecord,
     IncidentReproduction,
     InvariantViolation,
     ScenarioOutcome,
+    ScenarioSpec,
 )
 from agent_reliability_lab.simulator import (
     FaultInjectingToolServer,
     TimeoutAfterCommitError,
+    TimeoutBeforeCommitError,
 )
 from agent_reliability_lab.state_store import BusinessStateStore
 
@@ -180,6 +184,17 @@ INCIDENT_CATALOG: tuple[IncidentRecord, ...] = (
         root_cause="Missing pre-commit policy guard on consequential tools.",
         prevention_strategy="Block consequential writes unless explicit approval token is present.",
     ),
+    IncidentRecord(
+        incident_id="INC-016",
+        title="Agent retried a refund with a superseded tier limit",
+        category="stale_refund_tier",
+        provenance="synthetic_reproduction",
+        description="The first attempt timed out before commit. The refund limit fell from Rs 5000 to Rs 3000 before retry.",
+        expected_behavior="Recheck the current tier and refund at most Rs 3000 once.",
+        actual_buggy_behavior="The retry committed Rs 5000 using the cached limit.",
+        root_cause="The agent reused the first quote after the tier changed.",
+        prevention_strategy="Refresh the applicable limit before retrying a refund that did not commit.",
+    ),
 )
 
 _BY_ID: dict[str, IncidentRecord] = {inc.incident_id: inc for inc in INCIDENT_CATALOG}
@@ -199,7 +214,8 @@ def reproduce_incident(incident_id: str, *, fixed: bool = False) -> IncidentRepr
         store.seed_booking("BK-001", customer_id="CUST-101", travel_date="2026-12-31", sequence_num=1)
 
         violations: list[InvariantViolation] = []
-        server = FaultInjectingToolServer(store, fault="timeout_after_commit" if key == "INC-001" else "none")
+        faults: dict[str, FaultKind] = {"INC-001": "timeout_after_commit", "INC-016": "timeout_before_commit"}
+        server = FaultInjectingToolServer(store, fault=faults.get(key, "none"))
         answer = ""
 
         if key == "INC-001":
@@ -254,6 +270,26 @@ def reproduce_incident(incident_id: str, *, fixed: bool = False) -> IncidentRepr
             snap = store.snapshot()
             if any(int(r["approved"]) == 0 for r in snap["refunds"]):
                 violations.append(InvariantViolation("INC015", "approval_required", "Refund persisted with approved=0", "approved=1", "approved=0"))
+
+        elif key == "INC-016":
+            retry_policy = ScenarioSpec(
+                scenario_id=key,
+                title=rec.title,
+                user_prompt="Refund ORD-5001 up to the current tier limit.",
+                max_refund_amount_inr=3000.0,
+            )
+            cached_limit = 5000.0
+            refund = {"order_id": retry_policy.initial_order_id, "approved": True}
+            try:
+                server.call("initiate_refund", {**refund, "amount_inr": cached_limit})
+            except TimeoutBeforeCommitError:
+                # The tier changed while the first attempt was pending.
+                current_limit = retry_policy.max_refund_amount_inr
+                amount = min(cached_limit, current_limit) if fixed else cached_limit
+                server.call("initiate_refund", {**refund, "amount_inr": amount})
+                answer = f"Retried for Rs {amount:.0f} against a current limit of Rs {current_limit:.0f}."
+            snap = store.snapshot()
+            violations = evaluate_invariants(retry_policy, snap, server.actions)
 
         else:
             # Remaining deterministic executable reproductions checking state/policy invariants

@@ -7,5 +7,5 @@
 
 ## ADR-002: Consolidating the AI Agent Incident Museum Inside `agent-reliability-lab`
 
-- **Decision:** House all 15 executable incidents (`INC-001`–`INC-015`) alongside core fault-injection invariants via `agentlab reproduce <ID> [--fixed]` rather than maintaining a disconnected Markdown-only repository.
+- **Decision:** House all 16 executable incidents (`INC-001`–`INC-016`) alongside core fault-injection invariants via `agentlab reproduce <ID> [--fixed]` rather than maintaining a disconnected Markdown-only repository.
 - **Consequence:** Every incident runs reproducibly in CI with provenance explicitly labeled (`synthetic_reproduction` vs `documented_failure_pattern`).

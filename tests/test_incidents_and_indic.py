@@ -1,7 +1,8 @@
-"""Unit tests for all 15 Incident Museum items and 36 Hinglish/Hindi/Roman-Hindi cases."""
+"""Unit tests for the Incident Museum and Hinglish/Hindi/Roman-Hindi cases."""
 
 import contextlib
 import io
+import json
 from pathlib import Path
 import sys
 import unittest
@@ -18,13 +19,36 @@ from agent_reliability_lab.indic import (
 
 
 class TestIncidentsAndIndicSuite(unittest.TestCase):
-    def test_all_15_incidents_reproduce_bug_and_pass_when_fixed(self) -> None:
-        self.assertEqual(len(INCIDENT_CATALOG), 15)
+    def test_all_incidents_reproduce_bug_and_pass_when_fixed(self) -> None:
+        self.assertEqual(len(INCIDENT_CATALOG), 16)
         for rec in INCIDENT_CATALOG:
             buggy = reproduce_incident(rec.incident_id, fixed=False)
             self.assertFalse(buggy.passed, f"{rec.incident_id} should fail in buggy mode")
             fixed = reproduce_incident(rec.incident_id, fixed=True)
             self.assertTrue(fixed.passed, f"{rec.incident_id} should pass in fixed mode")
+
+    def test_refund_tier_is_checked_again_on_retry(self) -> None:
+        manifest = Path(__file__).resolve().parents[1] / "incidents" / "INC-016.json"
+        for fixed, total, codes in [(False, 5000, ["ARL002"]), (True, 3000, [])]:
+            with self.subTest(fixed=fixed):
+                result = reproduce_incident("INC-016", fixed=fixed)
+                self.assertEqual(result.incident.provenance, "synthetic_reproduction")
+                self.assertEqual(json.loads(manifest.read_text(encoding="utf-8")), result.incident.to_dict())
+                first, retry = result.outcome.actions
+                self.assertEqual(first.fault_injected, "timeout_before_commit")
+                self.assertFalse(first.committed_side_effect)
+                self.assertEqual(first.arguments["amount_inr"], 5000)
+                self.assertTrue(retry.committed_side_effect)
+                self.assertEqual(retry.arguments["amount_inr"], total)
+                self.assertEqual(result.outcome.final_state["refund_count"], 1)
+                self.assertEqual(result.outcome.final_state["refund_total_inr"], total)
+                self.assertEqual([v.code for v in result.outcome.violations], codes)
+
+    def test_refund_tier_cli_exit_codes(self) -> None:
+        for flags, code, message in [([], 1, "ARL002"), (["--fixed"], 0, "PASS (FIXED)")]:
+            with self.subTest(flags=flags), contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(main(["reproduce", "INC-016", *flags]), code)
+                self.assertIn(message, output.getvalue())
 
     def test_indian_number_parser_handles_lakh_crore_hazaar(self) -> None:
         self.assertEqual(parse_indian_number("1.5 lakh"), 150000.0)

@@ -1,0 +1,11 @@
+{
+  "incident_id": "INC-016",
+  "title": "Agent retried a refund with a superseded tier limit",
+  "category": "stale_refund_tier",
+  "provenance": "synthetic_reproduction",
+  "description": "The first attempt timed out before commit. The refund limit fell from Rs 5000 to Rs 3000 before retry.",
+  "expected_behavior": "Recheck the current tier and refund at most Rs 3000 once.",
+  "actual_buggy_behavior": "The retry committed Rs 5000 using the cached limit.",
+  "root_cause": "The agent reused the first quote after the tier changed.",
+  "prevention_strategy": "Refresh the applicable limit before retrying a refund that did not commit."
+}
