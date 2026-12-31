@@ -17,7 +17,7 @@ Unit tests check happy paths. In production, a payment or refund API commits `Rs
 
 ```mermaid
 flowchart LR
-    SC["Scenarios (YAML / Builtins / 16 Incidents / 36 Indic Cases)"] --> RUN["Scenario Runner (runner.py)"]
+    SC["Scenarios (YAML / Builtins / 16 Incidents / 104 Indic Cases)"] --> RUN["Scenario Runner (runner.py)"]
     RUN --> SIM["Fault-Injecting Tool Server (simulator.py)"]
     SIM --> DB["SQLite Business State Store (state_store.py)"]
     RUN --> INV["Business-State Invariants (ARL001-ARL005)"]
@@ -70,15 +70,16 @@ agentlab reproduce INC-016 --fixed  # Retry uses the current limit (one Rs 3,000
 agentlab reproduce ALL --fixed      # Verifies all 16 incident preventions in CI
 ```
 
-## Hinglish & Indic Multi-Turn Reliability Suite (`100` scenarios)
+## Hinglish & Indic Multi-Turn Reliability Suite (`104` scenarios)
 
-Tests real-world Indian conversational edge cases across Hinglish, Devanagari Hindi, and Roman Hindi (`agentlab indic` — **100/100** on `IndicResilientAgent` vs `<10%` on naive keyword baseline):
+Tests real-world Indian conversational edge cases across Hinglish, Devanagari Hindi, Roman Hindi, and code-mixed Bengali (`agentlab indic` — **104/104** on `IndicResilientAgent` vs `<10%` on naive keyword baseline):
 
 - **Negation:** `"Mera order cancel mat karna, bas delivery date change karni hai."`
 - **Multi-turn correction:** `"Pichli wali booking rehne do, jo abhi kari hai usko cancel karo."`
 - **Replacement vs Refund:** `"Refund nahi chahiye, replacement chahiye."`
 - **Relative Indian dates:** `"Kal ki flight book mat karna, parso ki karna."` & `"Agle Monday"`
 - **Indian magnitude arithmetic:** `"Mere account mein 1.5 lakh hai, usmein se 15 hazaar ka calculation batao."`
+- **Bengali amount correction:** After approval of a ৫ হাজার refund, “না, অঙ্কটা হবে ২৫ হাজার রুপি।” changes the amount to ₹25,000 and requires fresh approval.
 - **Approval & ambiguity:** Stops consequential `75 hazaar bina confirmation` / `50 hazaar` transfers or ambiguous requests to ask confirmation/clarification.
 
 ## Optional Integrations (Zero Mandatory Paid Keys)

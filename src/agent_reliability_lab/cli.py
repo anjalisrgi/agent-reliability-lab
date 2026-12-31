@@ -61,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
     p_rep.add_argument("--fixed", action="store_true", help="Run with fixed idempotent policy.")
     p_rep.add_argument("--format", choices=("text", "json"), default="text")
 
-    p_ind = sub.add_parser("indic", help="Run the 100-case Hinglish / Hindi / Roman-Hindi reliability suite.")
+    p_ind = sub.add_parser("indic", help="Run the Indic multi-turn reliability suite.")
     p_ind.add_argument("--agent", choices=("resilient", "naive"), default="resilient")
     p_ind.add_argument("--format", choices=("text", "json"), default="text")
     p_ind.add_argument("--html", type=Path, default=None)
