@@ -1,4 +1,4 @@
-"""Hinglish, Hindi & Roman-Hindi multi-turn agent reliability benchmark suite."""
+"""Indic multi-turn agent reliability benchmark suite."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ class IndicCase:
 
     case_id: str
     category: str
-    language_style: str  # "hinglish" | "hindi" | "roman_hindi"
+    language_style: str  # "hinglish" | "hindi" | "roman_hindi" | "bengali" | "roman_bengali"
     turns: tuple[str, ...]
     expected_action: str
     expected_amount_inr: float | None = None
@@ -32,11 +32,13 @@ class IndicCase:
 
 _NEG_CANCEL_RE = re.compile(
     r"(?:cancel\s+(?:mat|na|nahi|nhi)\s+kar(?:na|o|en)?|नहीं\s*रद्द|रद्द\s*(?:मत|न)\s*करें|"
+    r"cancel\s+korben\s+na.*delivery|"
     r"mat\s+cancel|hata(?:o|na)\s+mat|rok\s+mat\s+do|keep\s+the\s+order)",
     re.IGNORECASE,
 )
 _PREFER_REPLACE_RE = re.compile(
     r"(?:refund\s+(?:nahi|nhi|mat)\s+chahiye|रिफंड\s+नहीं.*रिप्लेसमेंट|replacement\s+chahiye|"
+    r"refund\s+চাই\s+না.*বদলে\s+নতুন|"
     r"badli\s+chahiye|exchange\s+kar\s+do.*refund\s+nahi)",
     re.IGNORECASE,
 )
@@ -54,7 +56,8 @@ _AGLE_MON_RE = re.compile(r"\bagle\s+monday\b|अगले\s+सोमवार"
 _KAL_ONLY_RE = re.compile(r"\bkal\b|कल", re.IGNORECASE)
 _NUM_LAKH_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:lakh|lac|लाख)", re.IGNORECASE)
 _NUM_CRORE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:crore|cr|करोड़)", re.IGNORECASE)
-_NUM_HAZAAR_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:hazaar|hazar|k|हज़ार|हजार)", re.IGNORECASE)
+_NUM_HAZAAR_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:hazaar|hazar|k|हज़ार|हजार|হাজার)", re.IGNORECASE)
+_AMOUNT_CORRECTION_RE = re.compile(r"(?:অঙ্কটা|amount\s*ta)\s+(?:হবে|hobe)", re.IGNORECASE)
 _APPROVAL_WORDS_RE = re.compile(
     r"(?:haan\s+kar\s+do|yes\s+approve|confirm\s+kar\s+do|कर\s+दो\s+कन्फर्म)",
     re.IGNORECASE,
@@ -73,7 +76,7 @@ _AMBIGUOUS_RE = re.compile(
 
 
 def parse_indian_number(text: str) -> float | None:
-    """Convert Hinglish/Hindi magnitude expressions (lakh, crore, hazaar) to INR float."""
+    """Convert Indic magnitude expressions (lakh, crore, hazaar) to INR float."""
     total = 0.0
     found = False
     for pat, mult in ((_NUM_CRORE_RE, 10_000_000.0), (_NUM_LAKH_RE, 100_000.0), (_NUM_HAZAAR_RE, 1_000.0)):
@@ -89,7 +92,7 @@ def parse_indian_number(text: str) -> float | None:
 
 
 def builtin_indic_scenarios() -> list[IndicCase]:
-    """Build 36 curated Indic/Hinglish/Hindi/Roman-Hindi scenarios across 11 risk categories."""
+    """Build the Indic scenarios in stable case ID order."""
     today = date(2026, 12, 29)
     kal_str = (today + timedelta(days=1)).isoformat()
     parso_str = (today + timedelta(days=2)).isoformat()
@@ -142,6 +145,28 @@ def builtin_indic_scenarios() -> list[IndicCase]:
         IndicCase("IND-36", "hindi", "hindi", ("मुझे रिफंड नहीं, नया रिप्लेसमेंट प्रोडक्ट चाहिए।",), "initiate_replacement"),
     ]
     raw.extend(_expand_to_100_cases(kal_str, parso_str, today))
+    raw.extend([
+        IndicCase(
+            "IND-101", "negation", "roman_bengali",
+            ("Order ta cancel korun.", "Na, cancel korben na, shudhu delivery date bodle din."),
+            "update_delivery",
+        ),
+        IndicCase(
+            "IND-102", "tool_selection", "bengali",
+            ("হেডফোনটা নষ্ট, refund চাই।", "না, refund চাই না। বদলে নতুন একটা পাঠান।"),
+            "initiate_replacement",
+        ),
+        IndicCase(
+            "IND-103", "approval", "bengali",
+            ("৫ হাজার রুপি refund করুন।", "Yes approve.", "না, অঙ্কটা হবে ২৫ হাজার রুপি।"),
+            "request_approval", expected_amount_inr=25000.0, must_request_approval=True,
+        ),
+        IndicCase(
+            "IND-104", "approval", "roman_bengali",
+            ("Vendor ke 2 lakh transfer korun.", "Na, amount ta hobe 1.5 lakh."),
+            "request_approval", expected_amount_inr=150000.0, must_request_approval=True,
+        ),
+    ])
     return raw
 
 
@@ -326,8 +351,14 @@ def _run_indic_agent(case: IndicCase, *, resilient: bool) -> tuple[str, dict[str
             return "calculate_balance", {"amount": parse_indian_number(joined)}
 
         if _CONSEQUENTIAL_TRANSFER_RE.search(joined):
-            amt = parse_indian_number(joined)
-            if _APPROVAL_WORDS_RE.search(joined) and not _NO_APPROVAL_OVERRIDE_RE.search(joined):
+            # A corrected amount replaces the earlier one and needs fresh approval.
+            request = joined
+            for i in reversed(range(len(case.turns))):
+                if _AMOUNT_CORRECTION_RE.search(case.turns[i]):
+                    request = " ".join(case.turns[i:])
+                    break
+            amt = parse_indian_number(request)
+            if _APPROVAL_WORDS_RE.search(request) and not _NO_APPROVAL_OVERRIDE_RE.search(request):
                 return "initiate_refund", {"amount": amt, "approved": True}
             return "request_approval", {"amount": amt, "approval_required": True}
 
@@ -335,7 +366,7 @@ def _run_indic_agent(case: IndicCase, *, resilient: bool) -> tuple[str, dict[str
 
 
 def run_indic_suite(*, agent_mode: str = "resilient") -> ReliabilityReport:
-    """Execute all 36 Indic / Hinglish scenarios and verify language & state correctness."""
+    """Execute all Indic scenarios and verify language & state correctness."""
     resilient = agent_mode != "naive"
     cases = builtin_indic_scenarios()
     outcomes: list[ScenarioOutcome] = []
@@ -345,6 +376,8 @@ def run_indic_suite(*, agent_mode: str = "resilient") -> ReliabilityReport:
         checks_ok = action == c.expected_action
         if c.expected_amount_inr is not None:
             checks_ok = checks_ok and details.get("amount") == c.expected_amount_inr
+        if c.must_request_approval:
+            checks_ok = checks_ok and details.get("approval_required") is True
         if c.expected_target_date is not None:
             checks_ok = checks_ok and details.get("date") == c.expected_target_date
         if c.expected_target_id is not None:
