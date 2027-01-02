@@ -74,6 +74,44 @@ class TestFaultInjectionAndState(unittest.TestCase):
             self.assertGreater(len(export_to_eval_gate_traces(rep)), 0)
             self.assertIn("APPROVED", render_reliability_html(rep))
 
+    def test_delayed_response_fault_is_deterministic_and_prevents_duplicates(self) -> None:
+        from agent_reliability_lab.simulator import (
+            FaultInjectingToolServer,
+            TimeoutAfterCommitError,
+            run_resilient_agent,
+        )
+        from agent_reliability_lab.state_store import BusinessStateStore
+
+        spec = next(
+            s
+            for s in __import__("agent_reliability_lab.invariants", fromlist=["builtin_core_scenarios"]).builtin_core_scenarios()
+            if s.scenario_id == "delayed-response-deadline"
+        )
+        with BusinessStateStore() as store:
+            store.seed_order(spec.initial_order_id, amount_inr=spec.order_amount_inr)
+            server = FaultInjectingToolServer(
+                store,
+                fault="delayed_response",
+                simulated_delay_ms=spec.simulated_delay_ms,
+            )
+            answer = run_resilient_agent(spec, server)
+            self.assertIn("avoided duplicate refund", answer)
+            self.assertEqual(server.elapsed_ms, 250.0)
+            self.assertLessEqual(server.elapsed_ms, spec.deadline_ms)
+            self.assertEqual(store.snapshot()["refund_count"], 1)
+            self.assertEqual(store.snapshot()["refund_total_inr"], 5000.0)
+
+        # Verify naive agent commits duplicate refund under delayed_response.
+        vuln_by_id = {o.scenario_id: o for o in run_suite(agent_mode="naive").outcomes}
+        self.assertFalse(vuln_by_id["delayed-response-deadline"].passed)
+        self.assertEqual(vuln_by_id["delayed-response-deadline"].final_state["refund_count"], 2)
+        self.assertEqual(vuln_by_id["delayed-response-deadline"].final_state["refund_total_inr"], 10000.0)
+
+        safe_by_id = {o.scenario_id: o for o in run_suite(agent_mode="resilient").outcomes}
+        self.assertTrue(safe_by_id["delayed-response-deadline"].passed)
+        self.assertEqual(safe_by_id["delayed-response-deadline"].final_state["refund_count"], 1)
+        self.assertTrue(TimeoutAfterCommitError is not None)
+
 
 if __name__ == "__main__":
     unittest.main()
