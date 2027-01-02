@@ -70,6 +70,26 @@ class TestIncidentsAndIndicSuite(unittest.TestCase):
             self.assertEqual(safe[case_id].final_state["amount"], amount)
             self.assertTrue(safe[case_id].final_state["approval_required"])
 
+    def test_marathi_and_tamil_corrections_override_earlier_requests(self) -> None:
+        naive = {o.scenario_id: o for o in run_indic_suite(agent_mode="naive").outcomes}
+        safe = {o.scenario_id: o for o in run_indic_suite().outcomes}
+        for case_id in ("IND-105", "IND-106", "IND-107", "IND-108"):
+            with self.subTest(case_id=case_id):
+                self.assertFalse(naive[case_id].passed)
+                self.assertTrue(safe[case_id].passed, safe[case_id].final_answer)
+        self.assertEqual(safe["IND-105"].final_state["order_status"], "PLACED")
+        self.assertEqual(safe["IND-106"].final_state["mode"], "replacement")
+        for case_id, amount in (("IND-107", 20000), ("IND-108", 150000)):
+            self.assertEqual(safe[case_id].final_state["amount"], amount)
+            self.assertTrue(safe[case_id].final_state["approval_required"])
+
+        # Fresh approval after amount correction executes with the corrected amount.
+        case = next(c for c in builtin_indic_scenarios() if c.case_id == "IND-107")
+        confirmed = replace(case, turns=(*case.turns, "Yes approve."))
+        action, details = _run_indic_agent(confirmed, resilient=True)
+        self.assertEqual(action, "initiate_refund")
+        self.assertEqual(details["amount"], 20000)
+
     def test_fresh_approval_applies_to_the_corrected_amount(self) -> None:
         case = next(c for c in builtin_indic_scenarios() if c.case_id == "IND-103")
         confirmed = replace(case, turns=(*case.turns, "Yes approve."))
@@ -78,14 +98,14 @@ class TestIncidentsAndIndicSuite(unittest.TestCase):
         self.assertEqual(details["amount"], 25000)
 
     def test_indic_scenarios_compare_naive_vs_resilient(self) -> None:
-        self.assertEqual(len(builtin_indic_scenarios()), 104)
+        self.assertEqual(len(builtin_indic_scenarios()), 108)
         naive = run_indic_suite(agent_mode="naive")
         self.assertEqual(naive.release_decision, "BLOCKED")
         self.assertLess(naive.passed_count, 10)
 
         resilient = run_indic_suite(agent_mode="resilient")
         self.assertEqual(resilient.release_decision, "APPROVED")
-        self.assertEqual(resilient.passed_count, 104)
+        self.assertEqual(resilient.passed_count, 108)
 
     def test_otel_span_export_and_assertion_helper(self) -> None:
         from agent_reliability_lab.integrations import assert_outcome_reliable, export_otel_spans

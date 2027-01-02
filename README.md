@@ -17,7 +17,7 @@ Unit tests check happy paths. In production, a payment or refund API commits `Rs
 
 ```mermaid
 flowchart LR
-    SC["Scenarios (YAML / Builtins / 16 Incidents / 104 Indic Cases)"] --> RUN["Scenario Runner (runner.py)"]
+    SC["Scenarios (YAML / Builtins / 16 Incidents / 108 Indic Cases)"] --> RUN["Scenario Runner (runner.py)"]
     RUN --> SIM["Fault-Injecting Tool Server (simulator.py)"]
     SIM --> DB["SQLite Business State Store (state_store.py)"]
     RUN --> INV["Business-State Invariants (ARL001-ARL005)"]
@@ -70,9 +70,9 @@ agentlab reproduce INC-016 --fixed  # Retry uses the current limit (one Rs 3,000
 agentlab reproduce ALL --fixed      # Verifies all 16 incident preventions in CI
 ```
 
-## Hinglish & Indic Multi-Turn Reliability Suite (`104` scenarios)
+## Hinglish & Indic Multi-Turn Reliability Suite (`108` scenarios)
 
-Tests real-world Indian conversational edge cases across Hinglish, Devanagari Hindi, Roman Hindi, and code-mixed Bengali (`agentlab indic` — **104/104** on `IndicResilientAgent` vs `<10%` on naive keyword baseline):
+Tests real-world Indian conversational edge cases across Hinglish, Devanagari Hindi, Roman Hindi, code-mixed Bengali, Marathi, and Tamil (`agentlab indic` — **108/108** on `IndicResilientAgent` vs `<10%` on naive keyword baseline):
 
 - **Negation:** `"Mera order cancel mat karna, bas delivery date change karni hai."`
 - **Multi-turn correction:** `"Pichli wali booking rehne do, jo abhi kari hai usko cancel karo."`

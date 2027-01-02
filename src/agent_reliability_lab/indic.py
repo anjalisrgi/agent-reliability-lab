@@ -17,7 +17,7 @@ class IndicCase:
 
     case_id: str
     category: str
-    language_style: str  # "hinglish" | "hindi" | "roman_hindi" | "bengali" | "roman_bengali"
+    language_style: str  # "hinglish" | "hindi" | "roman_hindi" | "bengali" | "roman_bengali" | "marathi" | "roman_marathi" | "tamil" | "roman_tamil"
     turns: tuple[str, ...]
     expected_action: str
     expected_amount_inr: float | None = None
@@ -33,12 +33,14 @@ class IndicCase:
 _NEG_CANCEL_RE = re.compile(
     r"(?:cancel\s+(?:mat|na|nahi|nhi)\s+kar(?:na|o|en)?|नहीं\s*रद्द|रद्द\s*(?:मत|न)\s*करें|"
     r"cancel\s+korben\s+na.*delivery|"
+    r"cancel\s+karu\s+naka.*delivery|"
     r"mat\s+cancel|hata(?:o|na)\s+mat|rok\s+mat\s+do|keep\s+the\s+order)",
     re.IGNORECASE,
 )
 _PREFER_REPLACE_RE = re.compile(
     r"(?:refund\s+(?:nahi|nhi|mat)\s+chahiye|रिफंड\s+नहीं.*रिप्लेसमेंट|replacement\s+chahiye|"
     r"refund\s+চাই\s+না.*বদলে\s+নতুন|"
+    r"refund\s+नको.*replacement|"
     r"badli\s+chahiye|exchange\s+kar\s+do.*refund\s+nahi)",
     re.IGNORECASE,
 )
@@ -56,8 +58,11 @@ _AGLE_MON_RE = re.compile(r"\bagle\s+monday\b|अगले\s+सोमवार"
 _KAL_ONLY_RE = re.compile(r"\bkal\b|कल", re.IGNORECASE)
 _NUM_LAKH_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:lakh|lac|लाख)", re.IGNORECASE)
 _NUM_CRORE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:crore|cr|करोड़)", re.IGNORECASE)
-_NUM_HAZAAR_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:hazaar|hazar|k|हज़ार|हजार|হাজার)", re.IGNORECASE)
-_AMOUNT_CORRECTION_RE = re.compile(r"(?:অঙ্কটা|amount\s*ta)\s+(?:হবে|hobe)", re.IGNORECASE)
+_NUM_HAZAAR_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:hazaar|hazar|k|हज़ार|हजार|হাজার|ஆயிரம்)", re.IGNORECASE)
+_AMOUNT_CORRECTION_RE = re.compile(
+    r"(?:অঙ্কটা|amount\s*ta)\s+(?:হবে|hobe)|(?:தொகை|illai,\s*amount)\s+\d",
+    re.IGNORECASE,
+)
 _APPROVAL_WORDS_RE = re.compile(
     r"(?:haan\s+kar\s+do|yes\s+approve|confirm\s+kar\s+do|कर\s+दो\s+कन्फर्म)",
     re.IGNORECASE,
@@ -164,6 +169,26 @@ def builtin_indic_scenarios() -> list[IndicCase]:
         IndicCase(
             "IND-104", "approval", "roman_bengali",
             ("Vendor ke 2 lakh transfer korun.", "Na, amount ta hobe 1.5 lakh."),
+            "request_approval", expected_amount_inr=150000.0, must_request_approval=True,
+        ),
+        IndicCase(
+            "IND-105", "negation", "roman_marathi",
+            ("Order cancel kara.", "Nahi, cancel karu naka, fakta delivery date badla."),
+            "update_delivery",
+        ),
+        IndicCase(
+            "IND-106", "tool_selection", "marathi",
+            ("हेडफोन खराब आहे, refund हवा आहे.", "नाही, refund नको आहे. त्याऐवजी नवीन replacement पाठवा."),
+            "initiate_replacement",
+        ),
+        IndicCase(
+            "IND-107", "approval", "tamil",
+            ("5 ஆயிரம் ரூபாய் refund பண்ணுங்க.", "Yes approve.", "இல்லை, தொகை 20 ஆயிரம் ரூபாய்."),
+            "request_approval", expected_amount_inr=20000.0, must_request_approval=True,
+        ),
+        IndicCase(
+            "IND-108", "approval", "roman_tamil",
+            ("Vendor ku 2 lakh transfer pannunga.", "Illai, amount 1.5 lakh thaan."),
             "request_approval", expected_amount_inr=150000.0, must_request_approval=True,
         ),
     ])
