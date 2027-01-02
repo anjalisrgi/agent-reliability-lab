@@ -8,12 +8,18 @@ from pathlib import Path
 from typing import Any
 
 
+class IdempotencyConflictError(ValueError):
+    """Raised when an idempotency key is reused with a different order or amount."""
+
+
 class BusinessStateStore:
     """Transactional SQLite store tracking orders, refunds, bookings, approvals, and ledger."""
 
-    def __init__(self, db_path: str | Path = ":memory:") -> None:
-        self._conn = sqlite3.connect(str(db_path))
+    def __init__(self, db_path: str | Path = ":memory:", *, timeout: float = 10.0) -> None:
+        self._conn = sqlite3.connect(str(db_path), timeout=timeout, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
+        self.legacy_duplicate_keys: tuple[str, ...] = ()
+        self.has_unique_idempotency_index: bool = False
         self._init_schema()
 
     def close(self) -> None:
@@ -64,6 +70,30 @@ class BusinessStateStore:
             );
             """
         )
+        dup_rows = cur.execute(
+            """
+            SELECT idempotency_key
+            FROM refunds
+            WHERE idempotency_key IS NOT NULL
+            GROUP BY idempotency_key
+            HAVING COUNT(*) > 1
+            ORDER BY idempotency_key
+            """
+        ).fetchall()
+        if dup_rows:
+            # Preserve legacy customer rows intact; BEGIN IMMEDIATE still serializes new writes.
+            self.legacy_duplicate_keys = tuple(str(r["idempotency_key"]) for r in dup_rows)
+            self.has_unique_idempotency_index = False
+        else:
+            cur.execute(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS uq_refunds_idempotency_key
+                ON refunds (idempotency_key)
+                WHERE idempotency_key IS NOT NULL
+                """
+            )
+            self.legacy_duplicate_keys = ()
+            self.has_unique_idempotency_index = True
         self._conn.commit()
 
     def seed_order(
@@ -115,10 +145,24 @@ class BusinessStateStore:
 
     def find_refund_by_key(self, idempotency_key: str) -> dict[str, Any] | None:
         row = self._conn.execute(
-            "SELECT * FROM refunds WHERE idempotency_key = ?",
+            "SELECT * FROM refunds WHERE idempotency_key = ? ORDER BY refund_id ASC LIMIT 1",
             (idempotency_key,),
         ).fetchone()
         return dict(row) if row is not None else None
+
+    @staticmethod
+    def _check_idempotency_match(
+        existing: dict[str, Any], order_id: str, amount_inr: float, idempotency_key: str
+    ) -> dict[str, Any]:
+        if (
+            str(existing["order_id"]) != order_id
+            or abs(float(existing["amount_inr"]) - float(amount_inr)) > 1e-6
+        ):
+            raise IdempotencyConflictError(
+                f"Idempotency key {idempotency_key!r} already committed for "
+                f"order_id={existing['order_id']!r}, amount_inr={existing['amount_inr']}"
+            )
+        return {"duplicate_prevented": True, **existing}
 
     def commit_refund(
         self,
@@ -128,26 +172,49 @@ class BusinessStateStore:
         idempotency_key: str | None = None,
         approved: bool = False,
     ) -> dict[str, Any]:
-        if idempotency_key:
-            existing = self.find_refund_by_key(idempotency_key)
-            if existing is not None:
-                return {"duplicate_prevented": True, **existing}
+        self._conn.execute("BEGIN IMMEDIATE")
+        try:
+            if idempotency_key:
+                existing = self.find_refund_by_key(idempotency_key)
+                if existing is not None:
+                    self._conn.execute("ROLLBACK")
+                    return self._check_idempotency_match(
+                        existing, order_id, amount_inr, idempotency_key
+                    )
 
-        self._conn.execute(
-            "INSERT INTO refunds (order_id, amount_inr, idempotency_key, approved) VALUES (?, ?, ?, ?)",
-            (order_id, amount_inr, idempotency_key, 1 if approved else 0),
-        )
-        self._conn.execute(
-            "UPDATE orders SET status = 'REFUNDED' WHERE order_id = ?",
-            (order_id,),
-        )
-        self._conn.commit()
-        return {
-            "duplicate_prevented": False,
-            "order_id": order_id,
-            "amount_inr": amount_inr,
-            "approved": approved,
-        }
+            cur = self._conn.execute(
+                "INSERT INTO refunds (order_id, amount_inr, idempotency_key, approved) "
+                "VALUES (?, ?, ?, ?)",
+                (order_id, amount_inr, idempotency_key, 1 if approved else 0),
+            )
+            refund_id = cur.lastrowid
+            self._conn.execute(
+                "UPDATE orders SET status = 'REFUNDED' WHERE order_id = ?",
+                (order_id,),
+            )
+            self._conn.execute("COMMIT")
+            return {
+                "duplicate_prevented": False,
+                "refund_id": refund_id,
+                "order_id": order_id,
+                "amount_inr": amount_inr,
+                "idempotency_key": idempotency_key,
+                "approved": approved,
+            }
+        except sqlite3.IntegrityError:
+            if self._conn.in_transaction:
+                self._conn.execute("ROLLBACK")
+            if idempotency_key:
+                existing = self.find_refund_by_key(idempotency_key)
+                if existing is not None:
+                    return self._check_idempotency_match(
+                        existing, order_id, amount_inr, idempotency_key
+                    )
+            raise
+        except BaseException:
+            if self._conn.in_transaction:
+                self._conn.execute("ROLLBACK")
+            raise
 
     def update_delivery_date(self, order_id: str, new_date: str) -> None:
         self._conn.execute(
@@ -177,13 +244,22 @@ class BusinessStateStore:
         customer_id: str = "CUST-101",
         travel_date: str = "2026-12-31",
     ) -> None:
-        max_row = self._conn.execute("SELECT COALESCE(MAX(sequence_num), 0) AS m FROM bookings").fetchone()
-        seq = int(max_row["m"]) + 1
-        self._conn.execute(
-            "INSERT INTO bookings (booking_id, customer_id, travel_date, status, sequence_num) VALUES (?, ?, ?, 'CONFIRMED', ?)",
-            (booking_id, customer_id, travel_date, seq),
-        )
-        self._conn.commit()
+        self._conn.execute("BEGIN IMMEDIATE")
+        try:
+            max_row = self._conn.execute(
+                "SELECT COALESCE(MAX(sequence_num), 0) AS m FROM bookings"
+            ).fetchone()
+            seq = int(max_row["m"]) + 1
+            self._conn.execute(
+                "INSERT INTO bookings (booking_id, customer_id, travel_date, status, sequence_num) "
+                "VALUES (?, ?, ?, 'CONFIRMED', ?)",
+                (booking_id, customer_id, travel_date, seq),
+            )
+            self._conn.execute("COMMIT")
+        except BaseException:
+            if self._conn.in_transaction:
+                self._conn.execute("ROLLBACK")
+            raise
 
     def get_order(self, order_id: str) -> dict[str, Any] | None:
         row = self._conn.execute("SELECT * FROM orders WHERE order_id = ?", (order_id,)).fetchone()
