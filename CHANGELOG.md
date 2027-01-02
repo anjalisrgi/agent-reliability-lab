@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- **Atomic idempotent refund writes (`state_store.py`)**: wrap `commit_refund()` and `add_booking()` in explicit `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK` transactions with `isolation_level=None`, eliminating the check-then-insert race across concurrent SQLite connections.
+- Add partial unique index `uq_refunds_idempotency_key` on non-null `refunds.idempotency_key` when no legacy duplicates exist; on upgraded databases with existing duplicate rows, preserve all rows intact and serialize new writes cleanly.
+- Raise `IdempotencyConflictError` when reusing an idempotency key with a changed `order_id` or `amount_inr` while preserving unkeyed teaching scenarios (`naive` agent).
+- **CI**: add explicit `permissions: contents: read` to `.github/workflows/ci.yml`.
+- **Packaging**: migrate `pyproject.toml` to PEP 639 (`setuptools>=77.0.0`, `license = "MIT"`, `license-files = ["LICENSE"]`, remove deprecated license classifier).
+
 ## [0.2.0] - 2026-12-29
 
 ### Added

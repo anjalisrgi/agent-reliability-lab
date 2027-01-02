@@ -13,6 +13,8 @@ Unit tests check happy paths. In production, a payment or refund API commits `Rs
 
 `agent-reliability-lab` executes your agent against a **real transactional SQLite Business State Store** and fault-injecting tool server, then asserts post-execution invariants on persisted rows.
 
+- **Idempotency & transaction safety:** Safe keyed calls to `BusinessStateStore.commit_refund()` run inside `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK` transactions backed by a partial unique index (`uq_refunds_idempotency_key`). Replaying the same key with the same order and amount returns the original committed row; reusing it with a changed order or amount raises `IdempotencyConflictError`. Upgraded databases with pre-existing duplicate rows keep all rows intact without deletion. Unkeyed teaching scenarios (`naive` agent) intentionally stay unsafe to demonstrate `ARL001`.
+
 ## Architecture
 
 ```mermaid
