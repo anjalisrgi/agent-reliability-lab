@@ -35,6 +35,37 @@ _STARTER_YAML = """scenarios:
 """
 
 
+def _escape_md_cell(text: str) -> str:
+    """Escape pipes and newlines for Markdown table cells."""
+    return text.replace("|", r"\|").replace("\r\n", "<br>").replace("\r", "<br>").replace("\n", "<br>")
+
+
+def _format_report_markdown(report: ReliabilityReport) -> str:
+    """Format a reliability report as a GitHub-flavored Markdown summary table."""
+    lines = [
+        f"### agentlab: {_escape_md_cell(report.suite_name)} ({_escape_md_cell(report.agent_name)})",
+        "",
+        "| Suite | Passed | Total | Decision | Reason |",
+        "| --- | ---: | ---: | --- | --- |",
+        (
+            f"| {_escape_md_cell(report.suite_name)} | {report.passed_count} | {report.total_count} | "
+            f"**{report.release_decision}** | {_escape_md_cell(report.blocking_reason)} |"
+        ),
+    ]
+    failed = [o for o in report.outcomes if not o.passed]
+    if failed:
+        lines.append("")
+        lines.append("| Scenario ID | Title | Violations |")
+        lines.append("| --- | --- | --- |")
+        for outcome in failed:
+            violations = "; ".join(str(v) for v in outcome.violations) if outcome.violations else outcome.decision
+            lines.append(
+                f"| `{_escape_md_cell(outcome.scenario_id)}` | {_escape_md_cell(outcome.title)} | "
+                f"{_escape_md_cell(violations)} |"
+            )
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Entry point for the ``agentlab`` CLI."""
     parser = argparse.ArgumentParser(
@@ -51,7 +82,7 @@ def main(argv: list[str] | None = None) -> int:
     p_test.add_argument("--scenario", default=None, help="Specific scenario ID or YAML/JSON path.")
     p_test.add_argument("--suite", choices=("core", "indic", "all"), default="core")
     p_test.add_argument("--agent", choices=("resilient", "naive"), default="resilient")
-    p_test.add_argument("--format", choices=("text", "json"), default="text")
+    p_test.add_argument("--format", choices=("text", "json", "markdown"), default="text")
     p_test.add_argument("--html", type=Path, default=None, help="Optional HTML dashboard path.")
     p_test.add_argument("--otel", type=Path, default=None, help="Export OpenTelemetry-compatible JSON spans.")
     p_test.add_argument("--export-eval-traces", type=Path, default=None, help="Export agent-eval-gate traces JSON.")
@@ -63,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_ind = sub.add_parser("indic", help="Run the Indic multi-turn reliability suite.")
     p_ind.add_argument("--agent", choices=("resilient", "naive"), default="resilient")
-    p_ind.add_argument("--format", choices=("text", "json"), default="text")
+    p_ind.add_argument("--format", choices=("text", "json", "markdown"), default="text")
     p_ind.add_argument("--html", type=Path, default=None)
 
     p_demo = sub.add_parser("demo", help="Run zero-API-key comparison demo (vulnerable vs resilient + INC-001).")
@@ -128,6 +159,8 @@ def main(argv: list[str] | None = None) -> int:
             )
         if args.format == "json":
             print(json.dumps(merged.to_dict(), indent=2))
+        elif args.format == "markdown":
+            print(_format_report_markdown(merged))
         else:
             print(format_report_text(merged))
         return merged.exit_code
@@ -157,6 +190,8 @@ def main(argv: list[str] | None = None) -> int:
             args.html.write_text(render_reliability_html(rep), encoding="utf-8")
         if args.format == "json":
             print(json.dumps(rep.to_dict(), indent=2))
+        elif args.format == "markdown":
+            print(_format_report_markdown(rep))
         else:
             print(format_report_text(rep))
         return rep.exit_code
