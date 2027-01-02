@@ -118,6 +118,27 @@ class TestIncidentsAndIndicSuite(unittest.TestCase):
             rc_demo = main(["demo"])
         self.assertEqual(rc_demo, 0)
 
+    def test_cli_markdown_format_for_test_and_indic(self) -> None:
+        buf_pass = io.StringIO()
+        with contextlib.redirect_stdout(buf_pass):
+            rc_pass = main(["test", "--agent", "resilient", "--format", "markdown"])
+        self.assertEqual(rc_pass, 0)
+        self.assertIn("### agentlab:", buf_pass.getvalue())
+        self.assertIn("**APPROVED**", buf_pass.getvalue())
+
+        buf_fail = io.StringIO()
+        with contextlib.redirect_stdout(buf_fail):
+            rc_fail = main(["test", "--agent", "naive", "--format", "markdown"])
+        self.assertEqual(rc_fail, 1)
+        self.assertIn("**BLOCKED**", buf_fail.getvalue())
+        self.assertIn("| Scenario ID | Title | Violations |", buf_fail.getvalue())
+
+        buf_indic = io.StringIO()
+        with contextlib.redirect_stdout(buf_indic):
+            rc_indic = main(["indic", "--agent", "resilient", "--format", "markdown"])
+        self.assertEqual(rc_indic, 0)
+        self.assertIn("### agentlab:", buf_indic.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
