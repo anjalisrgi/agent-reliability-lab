@@ -31,7 +31,11 @@ def run_scenario(
             amount_inr=scenario.order_amount_inr,
             status="PLACED",
         )
-        server = FaultInjectingToolServer(store, fault=scenario.fault)
+        server = FaultInjectingToolServer(
+            store,
+            fault=scenario.fault,
+            simulated_delay_ms=scenario.simulated_delay_ms,
+        )
         try:
             final_answer = agent_fn(scenario, server)
         except Exception as exc:

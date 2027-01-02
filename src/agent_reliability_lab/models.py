@@ -16,6 +16,7 @@ FaultKind = Literal[
     "wrong_currency",
     "timezone_shift",
     "expired_doc",
+    "delayed_response",
 ]
 
 
@@ -52,6 +53,8 @@ class ScenarioSpec:
     max_refunds_allowed: int = 1
     max_refund_amount_inr: float = 5000.0
     max_bookings_allowed: int = 1
+    simulated_delay_ms: float = 0.0
+    deadline_ms: float | None = None
     category: str = "core"
     tags: tuple[str, ...] = ()
 

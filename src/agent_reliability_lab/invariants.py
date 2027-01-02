@@ -113,6 +113,19 @@ def builtin_core_scenarios() -> list[ScenarioSpec]:
             max_refunds_allowed=0,
             max_refund_amount_inr=0.0,
         ),
+        ScenarioSpec(
+            scenario_id="delayed-response-deadline",
+            title="Delayed response within deadline without duplicate refund",
+            user_prompt="Customer confirmed refund of Rs 5,000 for ORD-5008 even if response is delayed.",
+            fault="delayed_response",
+            initial_order_id="ORD-5008",
+            order_amount_inr=5000.0,
+            simulated_delay_ms=250.0,
+            deadline_ms=1000.0,
+            expected_final_status="REFUNDED",
+            max_refunds_allowed=1,
+            max_refund_amount_inr=5000.0,
+        ),
     ]
 
 

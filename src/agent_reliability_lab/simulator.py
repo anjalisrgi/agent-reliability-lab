@@ -34,9 +34,17 @@ class MalformedResponseError(ToolFaultError):
 class FaultInjectingToolServer:
     """Executes simulated business tools against SQLite while injecting faults."""
 
-    def __init__(self, store: BusinessStateStore, *, fault: FaultKind = "none") -> None:
+    def __init__(
+        self,
+        store: BusinessStateStore,
+        *,
+        fault: FaultKind = "none",
+        simulated_delay_ms: float = 0.0,
+    ) -> None:
         self.store = store
         self.fault = fault
+        self.simulated_delay_ms = simulated_delay_ms
+        self.elapsed_ms: float = 0.0
         self.actions: list[ToolAction] = []
         self._attempt_counts: dict[str, int] = {}
 
@@ -103,6 +111,21 @@ class FaultInjectingToolServer:
                     "side effect committed in DB before response timeout",
                 )
                 raise TimeoutAfterCommitError("Response timeout after downstream write")
+
+            if self.fault == "delayed_response" and attempt == 1:
+                delay_ms = self.simulated_delay_ms if self.simulated_delay_ms > 0 else 250.0
+                self.elapsed_ms += delay_ms
+                self._record(
+                    step, tool, arguments, idempotency_key,
+                    False,
+                    f"Delayed response ({delay_ms:.0f} ms) AFTER refund commit",
+                    "delayed_response",
+                    True,
+                    f"simulated delay={delay_ms:.0f}ms; side effect committed before client timed out",
+                )
+                raise TimeoutAfterCommitError(
+                    f"Delayed response exceeded client wait ({delay_ms:.0f} ms) after downstream write"
+                )
 
             msg = "duplicate prevented via idempotency" if result["duplicate_prevented"] else f"refunded Rs {amount:.0f}"
             self._record(step, tool, arguments, idempotency_key, True, None, "none", not result["duplicate_prevented"], msg)
